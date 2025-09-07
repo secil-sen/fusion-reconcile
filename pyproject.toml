@@ -1,0 +1,41 @@
+[tool.poetry]
+name = "fusion-reconcile"
+version = "0.1.0"
+description = "Finalization + chunking service for Arya HI RAG pipeline"
+authors = ["Secil Sen <secil.sen@arya-hi.com>"]
+readme = "README.md"
+packages = [
+  { include = "api" },
+  { include = "core" },
+  { include = "pipelines" }
+]
+# Kod paketi olmayan klasörler
+include = [
+  { path = "configs/**" },
+  { path = "db/**" }
+]
+
+[tool.poetry.dependencies]
+python = ">=3.9,<3.13"
+fastapi = "^0.111.0"
+uvicorn = { version = "^0.30.0", extras = ["standard"] }
+httpx = ">=0.28.1,<0.29.0"
+pydantic = "^2.7.0"
+transformers = "^4.41.0"
+zstandard = "^0.22.0"
+arya-common = {git = "ssh://git@github.com/secil-sen/arya-common.git", rev = "v0.1.6", extras = ["s3"]}
+
+[tool.poetry.group.embeddings.dependencies]
+sentence-transformers = { version = "^2.7.0", markers = "platform_system == 'Linux'" }
+
+[tool.poetry.group.dev.dependencies]
+pytest = "^8.0.0"
+mypy = "^1.10.0"
+ruff = "^0.4.0"
+
+[tool.poetry.scripts]
+finalize = "pipelines.scripts:main"
+
+[build-system]
+requires = ["poetry-core>=1.8.0"]
+build-backend = "poetry.core.masonry.api"
