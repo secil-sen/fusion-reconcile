@@ -8,7 +8,7 @@ import json
 import httpx
 
 DEFAULT_TIMEOUT = float(os.getenv("RAG_HTTP_TIMEOUT", "30.0"))
-RAG_BASE_URL = os.getenv("RAG_BASE_URL", "http://localhost:8081")
+RAG_BASE_URL = os.getenv("RAG_BASE_URL", "http://localhost:8082")
 RAG_API_KEY = os.getenv("RAG_API_KEY", "")
 
 class RagIndexerError(RuntimeError):
@@ -42,26 +42,24 @@ class RagIndexer:
         meeting_id: str,
         version: int,
         object_uri: str,
-        checksum_sha256: str,
-        record_count: int,
-        source: str = "fused_final",
-        is_final: bool = True,
+        checksum: str,
+        count: int,
     ) -> Dict[str, Any]:
         """
-        POST /ingest/manifest
-        Payload tells RAG where to pull data from and how to version it.
+        POST /meetings/notify
+        Sends finalize_ready notification to RAG service with chunk information.
+        Payload matches NotifyPayload model: type, meeting_id, org_id, object_uri, version, count, checksum.
         """
         payload = {
-            "org_id": org_id,
+            "type": "finalize_ready",
             "meeting_id": meeting_id,
-            "version": version,
+            "org_id": org_id,
             "object_uri": object_uri,
-            "checksum_sha256": checksum_sha256,
-            "record_count": record_count,
-            "source": source,
-            "is_final": is_final,
+            "version": version,
+            "count": count,
+            "checksum": checksum,
         }
-        url = f"{self.base_url}/ingest/manifest"
+        url = f"{self.base_url}/meetings/notify"
         try:
             with httpx.Client(timeout=self.timeout_s) as client:
                 resp = client.post(url, headers=self._headers(), content=json.dumps(payload, ensure_ascii=False))

@@ -167,6 +167,7 @@ class FinalizeResult:
     version: int
     meeting_id: str
     org_id: str
+    chunks: Optional[List[Chunk]] = None
 
     def to_dict(self) -> Dict:
         return {

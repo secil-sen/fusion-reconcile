@@ -3,7 +3,14 @@
 from __future__ import annotations
 import re
 from typing import List, Optional
-from sentence_transformers import SentenceTransformer, util
+
+# Optional dependency: sentence-transformers. Service should run without it.
+try:
+    from sentence_transformers import SentenceTransformer, util  # type: ignore
+except Exception:  # pragma: no cover - optional
+    SentenceTransformer = None  # type: ignore
+    util = None  # type: ignore
+
 from transformers import pipeline  # for abstractive fallback (BART/T5/Pegasus)
 
 

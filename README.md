@@ -54,7 +54,7 @@ Add `arya-common` from Git if not already present:
 
 ```bash
 # update the tag or SHA to your latest
-poetry add "arya-common[s3,zstd] @ git+ssh://git@github.com/secil-sen/arya-common.git@v0.1.6"
+poetry add "arya-common[s3,zstd] @ git+https://github.com/secil-sen/arya-common.git@v0.1.6"
 ```
 
 ## Configuration

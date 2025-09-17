@@ -23,7 +23,8 @@ httpx = ">=0.28.1,<0.29.0"
 pydantic = "^2.7.0"
 transformers = "^4.41.0"
 zstandard = "^0.22.0"
-arya-common = {git = "ssh://git@github.com/secil-sen/arya-common.git", rev = "v0.1.6", extras = ["s3"]}
+arya-common = {git = "https://github.com/secil-sen/arya-common.git", rev = "v0.1.6", extras = ["s3"]}
+azure-storage-blob = "^12.20.0"
 
 [tool.poetry.group.embeddings.dependencies]
 sentence-transformers = { version = "^2.7.0", markers = "platform_system == 'Linux'" }
@@ -35,6 +36,7 @@ ruff = "^0.4.0"
 
 [tool.poetry.scripts]
 finalize = "pipelines.scripts:main"
+serve = "api.server:main"
 
 [build-system]
 requires = ["poetry-core>=1.8.0"]

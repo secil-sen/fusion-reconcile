@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import hashlib
-import importlib
 import re
 from dataclasses import dataclass
-from typing import Callable, Iterable, List, Optional, Sequence, Tuple
+from typing import Iterable, List, Optional, Sequence, Tuple
+from transformers import AutoTokenizer  # type: ignore
 
 # Error classes
 
@@ -18,12 +18,13 @@ class TokenizerError(RuntimeError):
 
 def get_tokenizer(name: str):
     """
-    Loads a HuggingFace tokenizer.
-    Expected format: "<model_name>", e.g., "bert-base-uncased".
-    Returns the HF tokenizer instance. Use tokenize_hf() for token lists.
+    Load a HuggingFace tokenizer. Accepts names like
+    "bert-base-uncased" or with optional "hf:" prefix.
     """
-    tok = transformers.AutoTokenizer.from_pretrained(model)  # type: ignore
-    return tok
+    model_name = name
+    if isinstance(model_name, str) and model_name.startswith("hf:"):
+        model_name = model_name[3:]
+    return AutoTokenizer.from_pretrained(model_name)  # type: ignore
 
 
 def tokenize_hf(text: str, hf_tokenizer) -> List[str]:
@@ -31,7 +32,11 @@ def tokenize_hf(text: str, hf_tokenizer) -> List[str]:
     Tokenizes text using an HF tokenizer.
     """
     ids = hf_tokenizer(text, add_special_tokens=False, return_attention_mask=False)["input_ids"]
-    return [f"<{i}>" for i in ids]
+    # Return token strings when available; otherwise placeholders per id
+    try:
+        return hf_tokenizer.convert_ids_to_tokens(ids)
+    except Exception:
+        return [f"<{i}>" for i in ids]
 
 
 def count_tokens(text: str, hf_tokenizer) -> int:
