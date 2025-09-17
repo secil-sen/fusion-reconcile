@@ -13,6 +13,10 @@ from typing import Any, Dict, List, Optional, Tuple
 from arya_common.storage import write_jsonl as storage_write_jsonl
 from azure.storage.blob import BlobServiceClient  # type: ignore
 from arya_common.rag_notify import RAGNotifier
+from dotenv import load_dotenv
+
+# Load environment variables from .env file if it exists
+load_dotenv()
 from core.types import AlignedUtterance, Chunk, FinalizeResult
 from core.utils import ensure_monotonic_times, get_tokenizer
 from core.normalizer import normalize_chunks
@@ -92,22 +96,32 @@ def _get_blob_service() -> Optional[BlobServiceClient]:
     if _AZURE_BLOB_SERVICE is not None:
         return _AZURE_BLOB_SERVICE
     
-    # Try connection string first, then fall back to account/key
-    connection_string = os.getenv("AZURE_STORAGE_CONNECTION_STRING")
-    if connection_string:
-        _AZURE_BLOB_SERVICE = BlobServiceClient.from_connection_string(connection_string)
-        return _AZURE_BLOB_SERVICE
-    
-    # Fallback to account/key method
-    acct = os.getenv("AZURE_STORAGE_ACCOUNT")
-    key = os.getenv("AZURE_STORAGE_KEY")
-    if not acct or not key:
+    try:
+        # Try connection string first, then fall back to account/key
+        connection_string = os.getenv("AZURE_STORAGE_CONNECTION_STRING")
+        if connection_string:
+            print(f"Initializing Azure Blob Storage with connection string...")
+            _AZURE_BLOB_SERVICE = BlobServiceClient.from_connection_string(connection_string)
+            print(f"Azure Blob Storage initialized successfully")
+            return _AZURE_BLOB_SERVICE
+        
+        # Fallback to account/key method
+        acct = os.getenv("AZURE_STORAGE_ACCOUNT")
+        key = os.getenv("AZURE_STORAGE_KEY")
+        if acct and key:
+            print(f"Initializing Azure Blob Storage with account/key for account: {acct}")
+            _AZURE_BLOB_SERVICE = BlobServiceClient(
+                account_url=f"https://{acct}.blob.core.windows.net",
+                credential=key,
+            )
+            print(f"Azure Blob Storage initialized successfully")
+            return _AZURE_BLOB_SERVICE
+        
+        print("Azure Storage credentials not found - will use local storage as fallback")
         return None
-    _AZURE_BLOB_SERVICE = BlobServiceClient(
-        account_url=f"https://{acct}.blob.core.windows.net",
-        credential=key,
-    )
-    return _AZURE_BLOB_SERVICE
+    except Exception as e:
+        print(f"Failed to initialize Azure Blob Storage: {e}")
+        return None
 # Ensure RAG default base url points to local 8082 if not provided
 if not os.getenv("RAG_BASE_URL"):
     os.environ["RAG_BASE_URL"] = "http://localhost:8082"
@@ -461,6 +475,49 @@ def run_finalize_local(
     if not aligned:
         # Empty meeting: still produce an empty file for idempotency
         v = version if version is not None else next_version(meeting_id)
+        
+        # Try Azure Storage first for empty files too
+        svc = _get_blob_service()
+        if svc is not None:
+            try:
+                container = os.getenv("AZURE_STORAGE_CONTAINER", "chunks")
+                blob_name = f"meeting-{meeting_id}-v{v}.jsonl"
+                
+                print(f"Creating empty meeting file in Azure Storage: {blob_name}")
+                container_client = svc.get_container_client(container)
+                
+                # Ensure container exists
+                try:
+                    container_client.create_container()
+                except Exception:
+                    pass  # Container might already exist
+                
+                # Upload empty file
+                container_client.upload_blob(name=blob_name, data="", overwrite=True)
+                
+                # Generate Azure URL
+                if os.getenv("AZURE_STORAGE_CONNECTION_STRING"):
+                    conn_str = os.getenv("AZURE_STORAGE_CONNECTION_STRING")
+                    account_name = None
+                    for part in conn_str.split(';'):
+                        if part.startswith('AccountName='):
+                            account_name = part.split('=')[1]
+                            break
+                    if account_name:
+                        local_uri = f"https://{account_name}.blob.core.windows.net/{container}/{blob_name}"
+                    else:
+                        local_uri = f"az://{container}/{blob_name}"
+                else:
+                    account_name = os.getenv("AZURE_STORAGE_ACCOUNT")
+                    local_uri = f"https://{account_name}.blob.core.windows.net/{container}/{blob_name}"
+                
+                return FinalizeResult(object_uri=local_uri, count=0, version=v, meeting_id=meeting_id, org_id=org_id, chunks=[])
+                
+            except Exception as e:
+                print(f"Failed to create empty file in Azure Storage: {e}")
+                print("Falling back to local storage for empty file...")
+        
+        # Fallback to local storage
         filename = f"meeting-{meeting_id}-v{v}.jsonl"
         chunks_path = Path("chunks").resolve() / filename
         local_uri = str(chunks_path).replace("\\", "/")
@@ -679,38 +736,61 @@ def write_jsonl_local(
         h.update(b"\n")
     checksum = h.hexdigest()
 
-    # Write to Azure if configured, else local
+    # Write to Azure Storage if configured, else fallback to local storage
     svc = _get_blob_service()
     if svc is not None:
-        container = os.getenv("AZURE_STORAGE_CONTAINER", "chunks")
-        blob_name = f"meeting-{meeting_id}-v{version}.jsonl"
-        data = "\n".join(lines)
-        container_client = svc.get_container_client(container)
         try:
-            container_client.create_container()
-        except Exception:
-            pass
-        container_client.upload_blob(name=blob_name, data=data, overwrite=True)
-        
-        # Generate Azure URL
-        if os.getenv("AZURE_STORAGE_CONNECTION_STRING"):
-            # Extract account name from connection string
-            conn_str = os.getenv("AZURE_STORAGE_CONNECTION_STRING")
-            account_name = None
-            for part in conn_str.split(';'):
-                if part.startswith('AccountName='):
-                    account_name = part.split('=')[1]
-                    break
-            if account_name:
-                local_uri = f"https://{account_name}.blob.core.windows.net/{container}/{blob_name}"
+            container = os.getenv("AZURE_STORAGE_CONTAINER", "chunks")
+            blob_name = f"meeting-{meeting_id}-v{version}.jsonl"
+            data = "\n".join(lines)
+            
+            print(f"Uploading chunks to Azure Storage container '{container}' as '{blob_name}'")
+            container_client = svc.get_container_client(container)
+            
+            # Ensure container exists
+            try:
+                container_client.create_container()
+                print(f"Created Azure Storage container '{container}'")
+            except Exception as e:
+                # Container might already exist, which is fine
+                print(f"Container '{container}' already exists or couldn't be created: {e}")
+            
+            # Upload the blob
+            container_client.upload_blob(name=blob_name, data=data, overwrite=True)
+            print(f"Successfully uploaded chunks to Azure Storage: {blob_name}")
+            
+            # Generate Azure URL
+            if os.getenv("AZURE_STORAGE_CONNECTION_STRING"):
+                # Extract account name from connection string
+                conn_str = os.getenv("AZURE_STORAGE_CONNECTION_STRING")
+                account_name = None
+                for part in conn_str.split(';'):
+                    if part.startswith('AccountName='):
+                        account_name = part.split('=')[1]
+                        break
+                if account_name:
+                    local_uri = f"https://{account_name}.blob.core.windows.net/{container}/{blob_name}"
+                else:
+                    local_uri = f"az://{container}/{blob_name}"
             else:
-                local_uri = f"az://{container}/{blob_name}"
-        else:
-            account_name = os.getenv("AZURE_STORAGE_ACCOUNT")
-            local_uri = f"https://{account_name}.blob.core.windows.net/{container}/{blob_name}"
+                account_name = os.getenv("AZURE_STORAGE_ACCOUNT")
+                local_uri = f"https://{account_name}.blob.core.windows.net/{container}/{blob_name}"
+            
+            print(f"Azure Storage URI: {local_uri}")
+            
+        except Exception as e:
+            print(f"Failed to upload to Azure Storage: {e}")
+            print("Falling back to local storage...")
+            # Fallback to local storage
+            with open(chunks_path, "w", encoding="utf-8") as f:
+                for line in lines:
+                    f.write(line + "\n")
+            local_uri = str(chunks_path).replace("\\", "/")
     else:
+        print("Azure Storage not configured - using local storage")
         with open(chunks_path, "w", encoding="utf-8") as f:
             for line in lines:
                 f.write(line + "\n")
+        local_uri = str(chunks_path).replace("\\", "/")
 
     return local_uri, len(chunks), checksum
